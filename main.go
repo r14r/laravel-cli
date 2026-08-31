@@ -7,6 +7,11 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"laravel-cli/lib/builder"
+	"laravel-cli/lib/config"
+	"laravel-cli/lib/transport"
+	"laravel-cli/lib/utils"
 )
 
 type stringSlice []string
@@ -44,7 +49,7 @@ func main() {
 	debugOpt := flagSet.Bool("debug", false, "Enable debug logging")
 	quietOpt := flagSet.Bool("quiet", false, "Suppress output")
 
-	targetOpt := flagSet.String("target", DefaultSFTPTarget, "SFTP user@host target")
+	targetOpt := flagSet.String("target", config.DefaultSFTPTarget, "SFTP user@host target")
 	portOpt := flagSet.Int("port", 22, "SFTP port")
 
 	var excludeOpt stringSlice
@@ -74,9 +79,9 @@ func main() {
 
 	if *versionOpt {
 		if *onlyVersionOpt {
-			fmt.Println(DefaultVersion)
+			fmt.Println(config.DefaultVersion)
 		} else {
-			fmt.Printf("laravel-cli v%s (go)\n", DefaultVersion)
+			fmt.Printf("laravel-cli v%s (go)\n", config.DefaultVersion)
 		}
 		os.Exit(0)
 	}
@@ -126,32 +131,32 @@ func main() {
 		env = "production"
 	}
 
-	setupDebugging(*debugOpt)
-	debugLog("Command line arguments parsed.")
+	utils.SetupDebugging(*debugOpt)
+	utils.DebugLog("Command line arguments parsed.")
 
 	projectRoot, err := os.Getwd()
 	if err != nil {
-		printError(fmt.Sprintf("Failed to resolve project root: %s", err))
+		utils.PrintError(fmt.Sprintf("Failed to resolve project root: %s", err))
 		os.Exit(1)
 	}
-	debugLog("Resolved project root directory: %s", projectRoot)
+	utils.DebugLog("Resolved project root directory: %s", projectRoot)
 
 	if *buildOpt {
 		buildEnv := env
 		if buildEnv == "" {
 			buildEnv = "development"
 		}
-		executeDistributionBuild(buildEnv, *skipFrontendOpt, *verboseOpt, projectRoot)
+		builder.ExecuteDistributionBuild(buildEnv, *skipFrontendOpt, *verboseOpt, projectRoot)
 		os.Exit(0)
 	}
 
 	if *clearCacheOpt {
-		runClearCache(projectRoot, *verboseOpt)
+		builder.RunClearCache(projectRoot, *verboseOpt)
 		os.Exit(0)
 	}
 
 	if *prepareOpt {
-		runPrepare(env, *verboseOpt, projectRoot)
+		builder.RunPrepare(env, *verboseOpt, projectRoot)
 		os.Exit(0)
 	}
 
@@ -172,7 +177,7 @@ func main() {
 func runDeploymentSequence(
 	env, domain, source, dest string,
 	skipFrontend, forceRebuild bool,
-	transport string,
+	transportOptVal string,
 	sandbox, verbose, debug, quiet bool,
 	target string,
 	port int,
@@ -184,11 +189,11 @@ func runDeploymentSequence(
 ) int {
 	activeSource := source
 	if activeSource == "" {
-		activeSource = FolderDist
+		activeSource = config.FolderDist
 	}
 
 	distFolder := filepath.Clean(filepath.Join(projectRoot, activeSource))
-	debugLog("Deployment distribution folder resolved to: %s", distFolder)
+	utils.DebugLog("Deployment distribution folder resolved to: %s", distFolder)
 
 	folderExists := false
 	if stat, err := os.Stat(distFolder); err == nil && stat.IsDir() {
@@ -196,13 +201,13 @@ func runDeploymentSequence(
 	}
 
 	if !folderExists || forceRebuild {
-		debugLog("Staged distribution folder status: exists=%t, forceRebuild=%t", folderExists, forceRebuild)
-		printWarning("Distribution folder not found. Auto-compiling...", false)
+		utils.DebugLog("Staged distribution folder status: exists=%t, forceRebuild=%t", folderExists, forceRebuild)
+		utils.PrintWarning("Distribution folder not found. Auto-compiling...", false)
 		buildEnv := env
 		if buildEnv == "" {
 			buildEnv = "production"
 		}
-		executeDistributionBuild(buildEnv, skipFrontend, verbose, projectRoot)
+		builder.ExecuteDistributionBuild(buildEnv, skipFrontend, verbose, projectRoot)
 	}
 
 	var excludePatterns []string
@@ -213,14 +218,14 @@ func runDeploymentSequence(
 		activeExcludeTypes = []string{"laravel"}
 	}
 
-	debugLog("Initial user-specified exclude patterns: %v", excludePatterns)
+	utils.DebugLog("Initial user-specified exclude patterns: %v", excludePatterns)
 	for _, raw := range activeExcludeTypes {
 		for _, pType := range strings.Split(raw, ",") {
 			pType = strings.ToLower(strings.TrimSpace(pType))
 			if pType == "" {
 				continue
 			}
-			if rules, exists := ProjectExcludes[pType]; exists {
+			if rules, exists := config.ProjectExcludes[pType]; exists {
 				var finalRules []string
 				for _, r := range rules {
 					if r == "/vendor" || r == "vendor" {
@@ -229,29 +234,29 @@ func runDeploymentSequence(
 					finalRules = append(finalRules, r)
 				}
 				excludePatterns = append(excludePatterns, finalRules...)
-				debugLog("Added project type '%s' exclude rules: %v", pType, finalRules)
+				utils.DebugLog("Added project type '%s' exclude rules: %v", pType, finalRules)
 			}
 		}
 	}
 
 	if !noDefaultExcludes {
 		var defaultFiltered []string
-		for _, pat := range DefaultExcludes {
+		for _, pat := range config.DefaultExcludes {
 			if pat != ".env" {
 				defaultFiltered = append(defaultFiltered, pat)
 			}
 		}
 		excludePatterns = append(defaultFiltered, excludePatterns...)
-		debugLog("Appended default exclude patterns (excluding '.env')")
+		utils.DebugLog("Appended default exclude patterns (excluding '.env')")
 	}
 
-	debugLog("Final resolved list of exclude patterns: %v", excludePatterns)
+	utils.DebugLog("Final resolved list of exclude patterns: %v", excludePatterns)
 
-	base := DefaultRemoteBaseSFTP
-	if transport == "rsync" {
-		base = DefaultRemoteBaseRsync
+	base := config.DefaultRemoteBaseSFTP
+	if transportOptVal == "rsync" {
+		base = config.DefaultRemoteBaseRsync
 	}
-	debugLog("Selected transport: %s. Remote base path: %s", transport, base)
+	utils.DebugLog("Selected transport: %s. Remote base path: %s", transportOptVal, base)
 
 	var envArg *string
 	if env != "" {
@@ -266,58 +271,58 @@ func runDeploymentSequence(
 		destArg = &dest
 	}
 
-	remoteRoot := buildRemoteRoot(base, domainArg, envArg, destArg, buildDist)
-	debugLog("Determined remote root directory: %s", remoteRoot)
+	remoteRoot := transport.BuildRemoteRoot(base, domainArg, envArg, destArg, buildDist)
+	utils.DebugLog("Determined remote root directory: %s", remoteRoot)
 
 	isSubfolder := false
 	if folder != "" {
 		cleanFolder := strings.Trim(folder, "/")
 		localTarget := filepath.Join(distFolder, cleanFolder)
-		debugLog("Deploying subfolder folder parameter: %s", folder)
+		utils.DebugLog("Deploying subfolder folder parameter: %s", folder)
 		if stat, err := os.Stat(localTarget); err != nil || !stat.IsDir() {
-			printError(fmt.Sprintf("Folder to deploy does not exist: %s", localTarget))
+			utils.PrintError(fmt.Sprintf("Folder to deploy does not exist: %s", localTarget))
 			return 1
 		}
 		distFolder = localTarget
 		remoteRoot = path.Join(remoteRoot, cleanFolder)
 		isSubfolder = true
-		debugLog("Subfolder adjusted paths: distFolder=%s, remoteRoot=%s", distFolder, remoteRoot)
+		utils.DebugLog("Subfolder adjusted paths: distFolder=%s, remoteRoot=%s", distFolder, remoteRoot)
 	}
 
-	if transport == "rsync" {
-		debugLog("Initiating RSYNC transport...")
-		status := handleRsyncTransport(distFolder, remoteRoot, target, excludePatterns, sandbox, verbose || debug, isSubfolder)
-		debugLog("RSYNC transport finished with exit status code: %d", status)
+	if transportOptVal == "rsync" {
+		utils.DebugLog("Initiating RSYNC transport...")
+		status := transport.HandleRsyncTransport(distFolder, remoteRoot, target, excludePatterns, sandbox, verbose || debug, isSubfolder)
+		utils.DebugLog("RSYNC transport finished with exit status code: %d", status)
 		if status == 0 {
-			printSuccess("RSYNC: deployment completed.", false)
+			utils.PrintSuccess("RSYNC: deployment completed.", false)
 		}
 		return status
 	} else {
-		debugLog("Collecting files for SFTP upload...")
-		items, err := collectUploadItems(distFolder, remoteRoot, excludePatterns, hidden, filesOnly)
+		utils.DebugLog("Collecting files for SFTP upload...")
+		items, err := transport.CollectUploadItems(distFolder, remoteRoot, excludePatterns, hidden, filesOnly)
 		if err != nil {
-			printError(fmt.Sprintf("Failed to collect files: %s", err))
+			utils.PrintError(fmt.Sprintf("Failed to collect files: %s", err))
 			return 1
 		}
-		debugLog("Collected %d items for SFTP transfer", len(items))
+		utils.DebugLog("Collected %d items for SFTP transfer", len(items))
 		if len(items) == 0 {
-			debugLog("No items to transfer. SFTP sequence finished.")
+			utils.DebugLog("No items to transfer. SFTP sequence finished.")
 			return 0
 		}
 		if sandbox {
-			debugLog("Sandbox mode enabled. Skipping actual SFTP transfer.")
+			utils.DebugLog("Sandbox mode enabled. Skipping actual SFTP transfer.")
 			return 0
 		}
 
-		debugLog("Initiating SFTP transport connection...")
-		err = handleSFTPTransport(items, distFolder, remoteRoot, target, port, verbose || debug, quiet, noConfirm, isSubfolder)
+		utils.DebugLog("Initiating SFTP transport connection...")
+		err = transport.HandleSFTPTransport(items, distFolder, remoteRoot, target, port, verbose || debug, quiet, noConfirm, isSubfolder)
 		if err != nil {
-			debugLog("SFTP transport sequence failed: %s", err)
-			printError(fmt.Sprintf("SFTP error: %s", err))
+			utils.DebugLog("SFTP transport sequence failed: %s", err)
+			utils.PrintError(fmt.Sprintf("SFTP error: %s", err))
 			return 1
 		}
-		debugLog("SFTP transport successfully finished.")
-		printSuccess("SFTP deployment completed.", false)
+		utils.DebugLog("SFTP transport successfully finished.")
+		utils.PrintSuccess("SFTP deployment completed.", false)
 		return 0
 	}
 }

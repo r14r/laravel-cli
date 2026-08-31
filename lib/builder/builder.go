@@ -1,14 +1,17 @@
-package main
+package builder
 
 import (
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"laravel-cli/lib/config"
+	"laravel-cli/lib/utils"
 )
 
-func mergeEnvFiles(envSource, commonSource, targetEnv string) error {
-	debugLog("Merging env files. Source: %s, Common: %s, Target: %s", envSource, commonSource, targetEnv)
+func MergeEnvFiles(envSource, commonSource, targetEnv string) error {
+	utils.DebugLog("Merging env files. Source: %s, Common: %s, Target: %s", envSource, commonSource, targetEnv)
 	envKeys := make(map[string]bool)
 
 	sourceData, err := os.ReadFile(envSource)
@@ -59,11 +62,11 @@ func mergeEnvFiles(envSource, commonSource, targetEnv string) error {
 	if err != nil {
 		return err
 	}
-	debugLog("Env files merged successfully.")
+	utils.DebugLog("Env files merged successfully.")
 	return nil
 }
 
-func checkViteLeaks(buildDir string) ([]string, error) {
+func CheckViteLeaks(buildDir string) ([]string, error) {
 	var contaminated []string
 	err := filepath.Walk(buildDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -91,60 +94,60 @@ func checkViteLeaks(buildDir string) ([]string, error) {
 	return contaminated, err
 }
 
-func executeDistributionBuild(env string, skipFrontend bool, verbose bool, projectRoot string) {
-	debugLog("Executing distribution build. Env: %s, skipFrontend: %t, verbose: %t, projectRoot: %s", env, skipFrontend, verbose, projectRoot)
+func ExecuteDistributionBuild(env string, skipFrontend bool, verbose bool, projectRoot string) {
+	utils.DebugLog("Executing distribution build. Env: %s, skipFrontend: %t, verbose: %t, projectRoot: %s", env, skipFrontend, verbose, projectRoot)
 	artisanPath := filepath.Join(projectRoot, "artisan")
 	if _, err := os.Stat(artisanPath); os.IsNotExist(err) {
-		printError("Aborted. No 'artisan' binary detected in the current working directory.")
+		utils.PrintError("Aborted. No 'artisan' binary detected in the current working directory.")
 		os.Exit(1)
 	}
 
-	printStep("⚙️", fmt.Sprintf("Setting up environment context rules for: %s", env))
+	utils.PrintStep("⚙️", fmt.Sprintf("Setting up environment context rules for: %s", env))
 	envSource := filepath.Join(projectRoot, fmt.Sprintf(".env.%s", env))
 	envCommon := filepath.Join(projectRoot, ".env.common")
 	envTarget := filepath.Join(projectRoot, ".env")
 
 	if sourceStat, err := os.Stat(envSource); err == nil && !sourceStat.IsDir() {
 		if commonStat, err2 := os.Stat(envCommon); err2 == nil && !commonStat.IsDir() {
-			debugLog("Both config blueprints exist: %s, %s. Compiling config matrix...", envSource, envCommon)
-			err = mergeEnvFiles(envSource, envCommon, envTarget)
+			utils.DebugLog("Both config blueprints exist: %s, %s. Compiling config matrix...", envSource, envCommon)
+			err = MergeEnvFiles(envSource, envCommon, envTarget)
 			if err != nil {
-				printError(fmt.Sprintf("Failed to merge env files: %s", err))
+				utils.PrintError(fmt.Sprintf("Failed to merge env files: %s", err))
 				os.Exit(1)
 			}
 			if verbose {
-				printSuccess("Compiled configuration matrix rules dynamically.", true)
+				utils.PrintSuccess("Compiled configuration matrix rules dynamically.", true)
 			}
 		} else {
-			printError(fmt.Sprintf("Missing required mapping blueprints (.env.%s or .env.common)", env))
+			utils.PrintError(fmt.Sprintf("Missing required mapping blueprints (.env.%s or .env.common)", env))
 			os.Exit(1)
 		}
 	} else {
-		printError(fmt.Sprintf("Missing required mapping blueprints (.env.%s or .env.common)", env))
+		utils.PrintError(fmt.Sprintf("Missing required mapping blueprints (.env.%s or .env.common)", env))
 		os.Exit(1)
 	}
 
-	printStep("🧹", "Clearing active workspace framework cache fragments...")
-	err := runCommand([]string{"php", "artisan", "optimize:clear"}, projectRoot, verbose, true, nil)
+	utils.PrintStep("🧹", "Clearing active workspace framework cache fragments...")
+	err := utils.RunCommand([]string{"php", "artisan", "optimize:clear"}, projectRoot, verbose, true, nil)
 	if err != nil {
 		os.Exit(1)
 	}
 
-	debugLog("Clearing storage logs...")
+	utils.DebugLog("Clearing storage logs...")
 	logsDir := filepath.Join(projectRoot, "storage", "logs")
 	entries, err := os.ReadDir(logsDir)
 	if err == nil {
 		for _, entry := range entries {
 			if !entry.IsDir() {
 				filePath := filepath.Join(logsDir, entry.Name())
-				debugLog("Removing local log file: %s", filePath)
+				utils.DebugLog("Removing local log file: %s", filePath)
 				os.Remove(filePath)
 			}
 		}
 	}
 
-	printStep("🔗", "Refreshing application symbolic assets...")
-	err = runCommand([]string{"php", "artisan", "storage:link", "--force", "--relative"}, projectRoot, verbose, true, nil)
+	utils.PrintStep("🔗", "Refreshing application symbolic assets...")
+	err = utils.RunCommand([]string{"php", "artisan", "storage:link", "--force", "--relative"}, projectRoot, verbose, true, nil)
 	if err != nil {
 		os.Exit(1)
 	}
@@ -152,17 +155,17 @@ func executeDistributionBuild(env string, skipFrontend bool, verbose bool, proje
 	packageJsonPath := filepath.Join(projectRoot, "package.json")
 	if !skipFrontend {
 		if stat, err := os.Stat(packageJsonPath); err == nil && !stat.IsDir() {
-			printStep("📦", fmt.Sprintf("Executing isolated %s frontend asset compilation...", env))
+			utils.PrintStep("📦", fmt.Sprintf("Executing isolated %s frontend asset compilation...", env))
 
 			hotFile := filepath.Join(projectRoot, "public", "hot")
 			if _, err := os.Stat(hotFile); err == nil {
-				debugLog("Removing existing local hot file...")
+				utils.DebugLog("Removing existing local hot file...")
 				os.Remove(hotFile)
 			}
 
 			buildDir := filepath.Join(projectRoot, "public", "build")
 			if _, err := os.Stat(buildDir); err == nil {
-				debugLog("Removing existing public/build folder...")
+				utils.DebugLog("Removing existing public/build folder...")
 				os.RemoveAll(buildDir)
 			}
 
@@ -188,55 +191,55 @@ func executeDistributionBuild(env string, skipFrontend bool, verbose bool, proje
 				buildCmd = []string{"npm", "run", "build"}
 			}
 
-			debugLog("Determined package manager: %s", pkgManager)
-			printInfo(fmt.Sprintf("Running clean frontend dependency installation (%s)...", pkgManager), true)
+			utils.DebugLog("Determined package manager: %s", pkgManager)
+			utils.PrintInfo(fmt.Sprintf("Running clean frontend dependency installation (%s)...", pkgManager), true)
 
-			err = runCommand(installCmd, projectRoot, verbose, false, nil)
+			err = utils.RunCommand(installCmd, projectRoot, verbose, false, nil)
 			if err != nil {
-				printError(fmt.Sprintf("Frontend install failed: %s. Aborting deployment.", err))
+				utils.PrintError(fmt.Sprintf("Frontend install failed: %s. Aborting deployment.", err))
 				os.Exit(1)
 			}
 
-			printInfo(fmt.Sprintf("Streaming %s Vite build output...", env), true)
-			err = runCommand(buildCmd, projectRoot, verbose, false, nil)
+			utils.PrintInfo(fmt.Sprintf("Streaming %s Vite build output...", env), true)
+			err = utils.RunCommand(buildCmd, projectRoot, verbose, false, nil)
 			if err != nil {
-				printError(fmt.Sprintf("Frontend build failed: %s. Aborting deployment.", err))
+				utils.PrintError(fmt.Sprintf("Frontend build failed: %s. Aborting deployment.", err))
 				os.Exit(1)
 			}
 
 			if _, err := os.Stat(buildDir); err == nil {
-				debugLog("Checking Vite assets for local host server leaks...")
-				leaks, err := checkViteLeaks(buildDir)
+				utils.DebugLog("Checking Vite assets for local host server leaks...")
+				leaks, err := CheckViteLeaks(buildDir)
 				if err != nil {
-					debugLog("Vite leak check error: %s", err)
+					utils.DebugLog("Vite leak check error: %s", err)
 				}
 				if len(leaks) > 0 {
-					printWarning("Dev server/Vite host leaks identified inside compiled assets folder!", true)
+					utils.PrintWarning("Dev server/Vite host leaks identified inside compiled assets folder!", true)
 					for _, leakFile := range leaks {
-						printInfo(fmt.Sprintf("  ↳ Contaminated file asset: %s", leakFile), true)
+						utils.PrintInfo(fmt.Sprintf("  ↳ Contaminated file asset: %s", leakFile), true)
 					}
 				} else {
 					if verbose {
-						printSuccess("Asset integrity check passed.", true)
+						utils.PrintSuccess("Asset integrity check passed.", true)
 					}
 				}
 			} else {
-				debugLog("Vite build directory public/build was not found after building.")
-				printError("Vite build completed, but the 'public/build' folder was not created!")
+				utils.DebugLog("Vite build directory public/build was not found after building.")
+				utils.PrintError("Vite build completed, but the 'public/build' folder was not created!")
 				os.Exit(1)
 			}
 		}
 	}
 
-	printStep("🏗️", fmt.Sprintf("Staging deployment target payload collection into folder: /%s", FolderDist))
-	distDir := filepath.Clean(filepath.Join(projectRoot, FolderDist))
+	utils.PrintStep("🏗️", fmt.Sprintf("Staging deployment target payload collection into folder: /%s", config.FolderDist))
+	distDir := filepath.Clean(filepath.Join(projectRoot, config.FolderDist))
 	if _, err := os.Stat(distDir); err == nil {
-		debugLog("Removing existing local dist directory: %s", distDir)
+		utils.DebugLog("Removing existing local dist directory: %s", distDir)
 		os.RemoveAll(distDir)
 	}
 	err = os.MkdirAll(distDir, 0755)
 	if err != nil {
-		printError(fmt.Sprintf("Failed to create dist directory: %s", err))
+		utils.PrintError(fmt.Sprintf("Failed to create dist directory: %s", err))
 		os.Exit(1)
 	}
 
@@ -263,11 +266,11 @@ func executeDistributionBuild(env string, skipFrontend bool, verbose bool, proje
 		}
 	}
 
-	debugLog("Resolved existing sync files: %v", existingFiles)
-	debugLog("Resolved existing sync folders: %v", existingFolders)
+	utils.DebugLog("Resolved existing sync files: %v", existingFiles)
+	utils.DebugLog("Resolved existing sync folders: %v", existingFolders)
 
-	excludePatterns := append([]string{}, DefaultExcludes...)
-	excludePatterns = append(excludePatterns, ProjectExcludes["laravel"]...)
+	excludePatterns := append([]string{}, config.DefaultExcludes...)
+	excludePatterns = append(excludePatterns, config.ProjectExcludes["laravel"]...)
 
 	rsyncCmd := []string{"rsync", "-a", "-L"}
 	for _, pat := range excludePatterns {
@@ -277,13 +280,13 @@ func executeDistributionBuild(env string, skipFrontend bool, verbose bool, proje
 	rsyncCmd = append(rsyncCmd, existingFolders...)
 	rsyncCmd = append(rsyncCmd, distDir+"/")
 
-	err = runCommand(rsyncCmd, projectRoot, verbose, true, nil)
+	err = utils.RunCommand(rsyncCmd, projectRoot, verbose, true, nil)
 	if err != nil {
-		printError(fmt.Sprintf("rsync staging failed: %s", err))
+		utils.PrintError(fmt.Sprintf("rsync staging failed: %s", err))
 		os.Exit(1)
 	}
 
-	printStep("📁", "Injecting guaranteed runtime workspace storage skeletons...")
+	utils.PrintStep("📁", "Injecting guaranteed runtime workspace storage skeletons...")
 	skeletons := []string{
 		"bootstrap/cache",
 		"storage/logs",
@@ -293,27 +296,27 @@ func executeDistributionBuild(env string, skipFrontend bool, verbose bool, proje
 	}
 	for _, fldr := range skeletons {
 		targetFldr := filepath.Join(distDir, fldr)
-		debugLog("Ensuring subdirectory exists inside dist: %s", targetFldr)
+		utils.DebugLog("Ensuring subdirectory exists inside dist: %s", targetFldr)
 		os.MkdirAll(targetFldr, 0755)
 	}
 
 	logFile := filepath.Join(distDir, "storage", "logs", "laravel.log")
-	debugLog("Creating storage/logs/laravel.log inside dist")
+	utils.DebugLog("Creating storage/logs/laravel.log inside dist")
 	if f, err := os.OpenFile(logFile, os.O_RDWR|os.O_CREATE, 0644); err == nil {
 		f.Close()
 	}
 
-	debugLog("Removing cached bootstrap files inside dist")
+	utils.DebugLog("Removing cached bootstrap files inside dist")
 	cacheGlob := filepath.Join(distDir, "bootstrap", "cache", "*.php")
 	files, err := filepath.Glob(cacheGlob)
 	if err == nil {
 		for _, f := range files {
-			debugLog("Removing bootstrap cache file: %s", f)
+			utils.DebugLog("Removing bootstrap cache file: %s", f)
 			os.Remove(f)
 		}
 	}
 
-	printStep("🚀", fmt.Sprintf("Running %s package composition inside /%s...", env, FolderDist))
+	utils.PrintStep("🚀", fmt.Sprintf("Running %s package composition inside /%s...", env, config.FolderDist))
 	composerEnv := map[string]string{
 		"APP_ENV":       "testing",
 		"DB_CONNECTION": "sqlite",
@@ -326,22 +329,22 @@ func executeDistributionBuild(env string, skipFrontend bool, verbose bool, proje
 		"--no-progress",
 	}
 
-	err = runCommand(composerCmd, distDir, verbose, true, composerEnv)
+	err = utils.RunCommand(composerCmd, distDir, verbose, true, composerEnv)
 	if err != nil {
-		printError("Isolated package optimization failed.")
+		utils.PrintError("Isolated package optimization failed.")
 		os.Exit(1)
 	}
 
-	err = runCommand([]string{"php", "artisan", "optimize:clear"}, distDir, verbose, true, nil)
+	err = utils.RunCommand([]string{"php", "artisan", "optimize:clear"}, distDir, verbose, true, nil)
 	if err != nil {
 		os.Exit(1)
 	}
 
-	debugLog("Removing cached bootstrap files inside dist again")
+	utils.DebugLog("Removing cached bootstrap files inside dist again")
 	files, err = filepath.Glob(cacheGlob)
 	if err == nil {
 		for _, f := range files {
-			debugLog("Removing bootstrap cache file: %s", f)
+			utils.DebugLog("Removing bootstrap cache file: %s", f)
 			os.Remove(f)
 		}
 	}
@@ -358,87 +361,87 @@ func executeDistributionBuild(env string, skipFrontend bool, verbose bool, proje
 		".github",
 		"tests",
 	}
-	debugLog("Cleaning up unnecessary targets in production build")
+	utils.DebugLog("Cleaning up unnecessary targets in production build")
 	for _, target := range unnecessaryTargets {
 		targetPath := filepath.Join(distDir, target)
 		if _, err := os.Stat(targetPath); err == nil {
-			debugLog("Deleting target: %s", targetPath)
+			utils.DebugLog("Deleting target: %s", targetPath)
 			os.RemoveAll(targetPath)
 		}
 	}
 
 	capitalizedEnv := strings.ToUpper(env[:1]) + env[1:]
-	printSuccess(fmt.Sprintf("%s application successfully containerized inside local file path: /%s", capitalizedEnv, FolderDist), false)
+	utils.PrintSuccess(fmt.Sprintf("%s application successfully containerized inside local file path: /%s", capitalizedEnv, config.FolderDist), false)
 }
 
-func runClearCache(projectRoot string, verbose bool) {
-	printStep("⚡", "Clear and Build Cache")
+func RunClearCache(projectRoot string, verbose bool) {
+	utils.PrintStep("⚡", "Clear and Build Cache")
 
-	debugLog("Clearing artisan cache...")
-	runCommand([]string{"php", "artisan", "-q", "cache:clear"}, projectRoot, verbose, true, nil)
-	debugLog("Caching config...")
-	runCommand([]string{"php", "artisan", "-q", "config:cache"}, projectRoot, verbose, true, nil)
+	utils.DebugLog("Clearing artisan cache...")
+	utils.RunCommand([]string{"php", "artisan", "-q", "cache:clear"}, projectRoot, verbose, true, nil)
+	utils.DebugLog("Caching config...")
+	utils.RunCommand([]string{"php", "artisan", "-q", "config:cache"}, projectRoot, verbose, true, nil)
 
-	debugLog("Clearing events...")
-	runCommand([]string{"php", "artisan", "-q", "event:clear"}, projectRoot, verbose, true, nil)
-	debugLog("Caching events...")
-	runCommand([]string{"php", "artisan", "-q", "event:cache"}, projectRoot, verbose, true, nil)
+	utils.DebugLog("Clearing events...")
+	utils.RunCommand([]string{"php", "artisan", "-q", "event:clear"}, projectRoot, verbose, true, nil)
+	utils.DebugLog("Caching events...")
+	utils.RunCommand([]string{"php", "artisan", "-q", "event:cache"}, projectRoot, verbose, true, nil)
 
-	debugLog("Clearing routes...")
-	runCommand([]string{"php", "artisan", "-q", "route:clear"}, projectRoot, verbose, true, nil)
-	debugLog("Caching routes...")
-	runCommand([]string{"php", "artisan", "-q", "route:cache"}, projectRoot, verbose, true, nil)
+	utils.DebugLog("Clearing routes...")
+	utils.RunCommand([]string{"php", "artisan", "-q", "route:clear"}, projectRoot, verbose, true, nil)
+	utils.DebugLog("Caching routes...")
+	utils.RunCommand([]string{"php", "artisan", "-q", "route:cache"}, projectRoot, verbose, true, nil)
 
-	debugLog("Clearing views...")
-	runCommand([]string{"php", "artisan", "-q", "view:clear"}, projectRoot, verbose, true, nil)
-	debugLog("Caching views...")
-	runCommand([]string{"php", "artisan", "-q", "view:cache"}, projectRoot, verbose, true, nil)
+	utils.DebugLog("Clearing views...")
+	utils.RunCommand([]string{"php", "artisan", "-q", "view:clear"}, projectRoot, verbose, true, nil)
+	utils.DebugLog("Caching views...")
+	utils.RunCommand([]string{"php", "artisan", "-q", "view:cache"}, projectRoot, verbose, true, nil)
 }
 
-func runPrepare(env string, verbose bool, projectRoot string) {
+func RunPrepare(env string, verbose bool, projectRoot string) {
 	artisanPath := filepath.Join(projectRoot, "artisan")
 	if _, err := os.Stat(artisanPath); os.IsNotExist(err) {
-		printError("Aborted. No 'artisan' binary detected in the current working directory.")
+		utils.PrintError("Aborted. No 'artisan' binary detected in the current working directory.")
 		os.Exit(1)
 	}
 
-	printStep("⚙️", fmt.Sprintf("Preparing environment and clearing caches/logs for: %s", env))
+	utils.PrintStep("⚙️", fmt.Sprintf("Preparing environment and clearing caches/logs for: %s", env))
 	envSource := filepath.Join(projectRoot, fmt.Sprintf(".env.%s", env))
 	commonSource := filepath.Join(projectRoot, ".env.common")
 	targetEnv := filepath.Join(projectRoot, ".env")
 
 	if sourceStat, err := os.Stat(envSource); err == nil && !sourceStat.IsDir() {
 		if commonStat, err2 := os.Stat(commonSource); err2 == nil && !commonStat.IsDir() {
-			debugLog("Both config blueprints exist: %s, %s. Compiling config matrix...", envSource, commonSource)
-			err = mergeEnvFiles(envSource, commonSource, targetEnv)
+			utils.DebugLog("Both config blueprints exist: %s, %s. Compiling config matrix...", envSource, commonSource)
+			err = MergeEnvFiles(envSource, commonSource, targetEnv)
 			if err != nil {
-				printError(fmt.Sprintf("Failed to merge env files: %s", err))
+				utils.PrintError(fmt.Sprintf("Failed to merge env files: %s", err))
 				os.Exit(1)
 			}
 			if verbose {
-				printSuccess("Compiled configuration matrix rules dynamically.", true)
+				utils.PrintSuccess("Compiled configuration matrix rules dynamically.", true)
 			}
 		} else {
-			printError(fmt.Sprintf("Missing required mapping blueprints (.env.%s or .env.common)", env))
+			utils.PrintError(fmt.Sprintf("Missing required mapping blueprints (.env.%s or .env.common)", env))
 			os.Exit(1)
 		}
 	} else {
-		printError(fmt.Sprintf("Missing required mapping blueprints (.env.%s or .env.common)", env))
+		utils.PrintError(fmt.Sprintf("Missing required mapping blueprints (.env.%s or .env.common)", env))
 		os.Exit(1)
 	}
 
-	printStep("🧹", "Clearing active workspace framework cache fragments...")
-	debugLog("Running php artisan optimize:clear locally...")
-	runCommand([]string{"php", "artisan", "optimize:clear"}, projectRoot, verbose, true, nil)
+	utils.PrintStep("🧹", "Clearing active workspace framework cache fragments...")
+	utils.DebugLog("Running php artisan optimize:clear locally...")
+	utils.RunCommand([]string{"php", "artisan", "optimize:clear"}, projectRoot, verbose, true, nil)
 
-	debugLog("Clearing storage logs...")
+	utils.DebugLog("Clearing storage logs...")
 	logsDir := filepath.Join(projectRoot, "storage", "logs")
 	entries, err := os.ReadDir(logsDir)
 	if err == nil {
 		for _, entry := range entries {
 			if !entry.IsDir() {
 				filePath := filepath.Join(logsDir, entry.Name())
-				debugLog("Removing log file: %s", filePath)
+				utils.DebugLog("Removing log file: %s", filePath)
 				os.Remove(filePath)
 			}
 		}

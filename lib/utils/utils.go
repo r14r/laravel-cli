@@ -1,4 +1,4 @@
-package main
+package utils
 
 import (
 	"bytes"
@@ -21,11 +21,11 @@ const (
 
 var DebugEnabled = false
 
-func printStep(icon, message string) {
+func PrintStep(icon, message string) {
 	fmt.Printf("%s%s %s%s\n", ColorBlue, icon, message, ColorReset)
 }
 
-func printSuccess(message string, indent bool) {
+func PrintSuccess(message string, indent bool) {
 	prefix := ""
 	if indent {
 		prefix = "    "
@@ -33,7 +33,7 @@ func printSuccess(message string, indent bool) {
 	fmt.Printf("%s%s✅ %s%s\n", prefix, ColorGreen, message, ColorReset)
 }
 
-func printWarning(message string, indent bool) {
+func PrintWarning(message string, indent bool) {
 	prefix := ""
 	if indent {
 		prefix = "    "
@@ -41,11 +41,11 @@ func printWarning(message string, indent bool) {
 	fmt.Printf("%s%s⚠️  WARNING: %s%s\n", prefix, ColorYellow, message, ColorReset)
 }
 
-func printError(message string) {
+func PrintError(message string) {
 	fmt.Fprintf(os.Stderr, "%s❌ Error: %s%s\n", ColorRed, message, ColorReset)
 }
 
-func printInfo(message string, indent bool) {
+func PrintInfo(message string, indent bool) {
 	prefix := ""
 	if indent {
 		prefix = "    "
@@ -53,23 +53,23 @@ func printInfo(message string, indent bool) {
 	fmt.Printf("%s%s%s%s\n", prefix, ColorWhite, message, ColorReset)
 }
 
-func debugLog(format string, v ...interface{}) {
+func DebugLog(format string, v ...interface{}) {
 	if DebugEnabled {
 		log.Printf("[DEBUG] "+format, v...)
 	}
 }
 
-func setupDebugging(debugEnabled bool) {
+func SetupDebugging(debugEnabled bool) {
 	DebugEnabled = debugEnabled
 	if !debugEnabled {
 		return
 	}
 	log.SetFlags(log.Ldate | log.Ltime | log.Lmicroseconds)
 	log.SetOutput(os.Stdout)
-	debugLog("Debug logging initialized. Core diagnostic engine active.")
+	DebugLog("Debug logging initialized. Core diagnostic engine active.")
 }
 
-func formatBytes(num int64) string {
+func FormatBytes(num int64) string {
 	units := []string{"B", "KB", "MB", "GB", "TB"}
 	value := float64(num)
 	for _, unit := range units {
@@ -81,11 +81,11 @@ func formatBytes(num int64) string {
 	return fmt.Sprintf("%d B", num)
 }
 
-func runCommand(args []string, cwd string, verbose bool, quietOnSuccess bool, extraEnv map[string]string) error {
+func RunCommand(args []string, cwd string, verbose bool, quietOnSuccess bool, extraEnv map[string]string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("empty command")
 	}
-	debugLog("Running %s in folder '%s'...", strings.Join(args, " "), cwd)
+	DebugLog("Running %s in folder '%s'...", strings.Join(args, " "), cwd)
 	
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = cwd
@@ -104,7 +104,7 @@ func runCommand(args []string, cwd string, verbose bool, quietOnSuccess bool, ex
 		cmd.Stderr = os.Stderr
 		err := cmd.Run()
 		if err != nil {
-			printError(fmt.Sprintf("Command failed: %s", strings.Join(args, " ")))
+			PrintError(fmt.Sprintf("Command failed: %s", strings.Join(args, " ")))
 			return err
 		}
 		return nil
@@ -115,7 +115,7 @@ func runCommand(args []string, cwd string, verbose bool, quietOnSuccess bool, ex
 	err := cmd.Run()
 
 	if err != nil {
-		printError(fmt.Sprintf("Command failed: %s", strings.Join(args, " ")))
+		PrintError(fmt.Sprintf("Command failed: %s", strings.Join(args, " ")))
 		stderrStr := stderrBuf.String()
 		stdoutStr := stdoutBuf.String()
 		if len(strings.TrimSpace(stderrStr)) > 0 {
@@ -139,7 +139,7 @@ func runCommand(args []string, cwd string, verbose bool, quietOnSuccess bool, ex
 		if len(strings.TrimSpace(stdoutStr)) > 0 {
 			for _, line := range strings.Split(stdoutStr, "\n") {
 				if len(strings.TrimSpace(line)) > 0 {
-					printInfo(line, true)
+					PrintInfo(line, true)
 				}
 			}
 		}

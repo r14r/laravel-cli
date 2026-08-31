@@ -1,11 +1,11 @@
-package main
+package config
 
 const (
-	DefaultVersion          = "2.3.6"
-	DefaultSFTPTarget       = "5700768.swh.strato-hosting.eu@ssh.strato.de"
-	DefaultRemoteBaseSFTP   = "s"
-	DefaultRemoteBaseRsync  = "/mnt/web405/d1/68/5700768/htdocs/s"
-	FolderDist              = "../app.dist"
+	DefaultVersion        = "2.3.6"
+	DefaultSFTPTarget     = "5700768.swh.strato-hosting.eu@ssh.strato.de"
+	DefaultRemoteBaseSFTP = "s"
+	DefaultRemoteBaseRsync = "/mnt/web405/d1/68/5700768/htdocs/s"
+	FolderDist            = "../app.dist"
 )
 
 var DefaultExcludes = []string{

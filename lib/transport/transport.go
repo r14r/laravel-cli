@@ -1,4 +1,4 @@
-package main
+package transport
 
 import (
 	"bytes"
@@ -14,9 +14,12 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
+
+	"laravel-cli/lib/config"
+	"laravel-cli/lib/utils"
 )
 
-func isHidden(filePath string) bool {
+func IsHidden(filePath string) bool {
 	parts := strings.Split(filepath.ToSlash(filePath), "/")
 	for _, part := range parts {
 		if strings.HasPrefix(part, ".") && part != "." && part != ".." {
@@ -26,7 +29,7 @@ func isHidden(filePath string) bool {
 	return false
 }
 
-func matchesAnyPattern(value string, patterns []string) bool {
+func MatchesAnyPattern(value string, patterns []string) bool {
 	parts := strings.Split(value, "/")
 	for _, pattern := range patterns {
 		valToMatch := value
@@ -50,14 +53,14 @@ func matchesAnyPattern(value string, patterns []string) bool {
 	return false
 }
 
-func shouldIncludeFile(relPath string, excludePatterns []string, includeHidden bool) bool {
-	if !includeHidden && isHidden(relPath) {
+func ShouldIncludeFile(relPath string, excludePatterns []string, includeHidden bool) bool {
+	if !includeHidden && IsHidden(relPath) {
 		return false
 	}
-	return !matchesAnyPattern(relPath, excludePatterns)
+	return !MatchesAnyPattern(relPath, excludePatterns)
 }
 
-func normalizeRemotePath(parts ...string) string {
+func NormalizeRemotePath(parts ...string) string {
 	var cleanParts []string
 	for _, part := range parts {
 		if part != "" {
@@ -70,8 +73,8 @@ func normalizeRemotePath(parts ...string) string {
 	return "/" + strings.Join(cleanParts, "/")
 }
 
-func buildRemoteRoot(remoteBase string, domainArg, envArg, destPath *string, buildDist bool) string {
-	debugLog("Building remote root. Base: %s, buildDist: %t", remoteBase, buildDist)
+func BuildRemoteRoot(remoteBase string, domainArg, envArg, destPath *string, buildDist bool) string {
+	utils.DebugLog("Building remote root. Base: %s, buildDist: %t", remoteBase, buildDist)
 	envFolder := ""
 	if envArg != nil {
 		envFolder = *envArg
@@ -91,20 +94,20 @@ func buildRemoteRoot(remoteBase string, domainArg, envArg, destPath *string, bui
 
 	var root string
 	if envFolder != "" {
-		root = normalizeRemotePath(remoteBase, domain, envFolder)
+		root = NormalizeRemotePath(remoteBase, domain, envFolder)
 	} else {
-		root = normalizeRemotePath(remoteBase, domain)
+		root = NormalizeRemotePath(remoteBase, domain)
 	}
 
 	if destPath != nil && *destPath != "" {
-		root = normalizeRemotePath(root, *destPath)
+		root = NormalizeRemotePath(root, *destPath)
 	}
-	debugLog("Built remote root path: %s", root)
+	utils.DebugLog("Built remote root path: %s", root)
 	return root
 }
 
-func collectUploadItems(source string, remoteRoot string, excludePatterns []string, includeHidden, filesOnly bool) ([]UploadItem, error) {
-	debugLog("Collecting upload items. Source: %s, Remote Root: %s, Exclude patterns: %v, Include hidden: %t, Files only: %t", source, remoteRoot, excludePatterns, includeHidden, filesOnly)
+func CollectUploadItems(source string, remoteRoot string, excludePatterns []string, includeHidden, filesOnly bool) ([]config.UploadItem, error) {
+	utils.DebugLog("Collecting upload items. Source: %s, Remote Root: %s, Exclude patterns: %v, Include hidden: %t, Files only: %t", source, remoteRoot, excludePatterns, includeHidden, filesOnly)
 
 	absSource, err := filepath.Abs(source)
 	if err != nil {
@@ -116,18 +119,18 @@ func collectUploadItems(source string, remoteRoot string, excludePatterns []stri
 		return nil, err
 	}
 
-	var items []UploadItem
+	var items []config.UploadItem
 
 	if !stat.IsDir() {
 		relFile := filepath.Base(absSource)
-		if shouldIncludeFile(relFile, excludePatterns, includeHidden) {
-			items = append(items, UploadItem{
+		if ShouldIncludeFile(relFile, excludePatterns, includeHidden) {
+			items = append(items, config.UploadItem{
 				LocalFile:  absSource,
 				RemoteFile: path.Join(remoteRoot, relFile),
 				Size:       stat.Size(),
 			})
 		}
-		debugLog("Collected single file for upload: %v", items)
+		utils.DebugLog("Collected single file for upload: %v", items)
 		return items, nil
 	}
 
@@ -146,15 +149,15 @@ func collectUploadItems(source string, remoteRoot string, excludePatterns []stri
 				continue
 			}
 			relFile := entry.Name()
-			if shouldIncludeFile(relFile, excludePatterns, includeHidden) {
-				items = append(items, UploadItem{
+			if ShouldIncludeFile(relFile, excludePatterns, includeHidden) {
+				items = append(items, config.UploadItem{
 					LocalFile:  localFile,
 					RemoteFile: path.Join(remoteRoot, relFile),
 					Size:       info.Size(),
 				})
 			}
 		}
-		debugLog("Collected %d files-only items for upload.", len(items))
+		utils.DebugLog("Collected %d files-only items for upload.", len(items))
 		return items, nil
 	}
 
@@ -175,14 +178,14 @@ func collectUploadItems(source string, remoteRoot string, excludePatterns []stri
 		relPathPosix := filepath.ToSlash(relPath)
 
 		if info.IsDir() {
-			if !shouldIncludeFile(relPathPosix, excludePatterns, includeHidden) {
+			if !ShouldIncludeFile(relPathPosix, excludePatterns, includeHidden) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
 
-		if shouldIncludeFile(relPathPosix, excludePatterns, includeHidden) {
-			items = append(items, UploadItem{
+		if ShouldIncludeFile(relPathPosix, excludePatterns, includeHidden) {
+			items = append(items, config.UploadItem{
 				LocalFile:  pathStr,
 				RemoteFile: path.Join(remoteRoot, relPathPosix),
 				Size:       info.Size(),
@@ -195,11 +198,11 @@ func collectUploadItems(source string, remoteRoot string, excludePatterns []stri
 		return nil, err
 	}
 
-	debugLog("Recursively collected %d items for upload.", len(items))
+	utils.DebugLog("Recursively collected %d items for upload.", len(items))
 	return items, nil
 }
 
-func iterRemoteDirs(items []UploadItem) []string {
+func IterRemoteDirs(items []config.UploadItem) []string {
 	seen := make(map[string]bool)
 	var ordered []string
 	for _, item := range items {
@@ -223,14 +226,14 @@ func iterRemoteDirs(items []UploadItem) []string {
 	return ordered
 }
 
-func getSSHAuthMethods() ([]ssh.AuthMethod, error) {
+func GetSSHAuthMethods() ([]ssh.AuthMethod, error) {
 	var methods []ssh.AuthMethod
 
 	if socket := os.Getenv("SSH_AUTH_SOCK"); socket != "" {
 		if conn, err := net.Dial("unix", socket); err == nil {
 			agentClient := agent.NewClient(conn)
 			methods = append(methods, ssh.PublicKeysCallback(agentClient.Signers))
-			debugLog("Added ssh-agent authentication method.")
+			utils.DebugLog("Added ssh-agent authentication method.")
 		}
 	}
 
@@ -247,9 +250,9 @@ func getSSHAuthMethods() ([]ssh.AuthMethod, error) {
 				signer, err := ssh.ParsePrivateKey(keyBytes)
 				if err == nil {
 					methods = append(methods, ssh.PublicKeys(signer))
-					debugLog("Added private key auth method: %s", keyFile)
+					utils.DebugLog("Added private key auth method: %s", keyFile)
 				} else {
-					debugLog("Key %s has passphrase or is invalid: %s", keyFile, err)
+					utils.DebugLog("Key %s has passphrase or is invalid: %s", keyFile, err)
 				}
 			}
 		}
@@ -261,7 +264,7 @@ func getSSHAuthMethods() ([]ssh.AuthMethod, error) {
 	return methods, nil
 }
 
-func parseTarget(target string) (string, string, error) {
+func ParseTarget(target string) (string, string, error) {
 	parts := strings.SplitN(target, "@", 2)
 	if len(parts) != 2 {
 		return "", "", fmt.Errorf("invalid target format, must be user@host: %s", target)
@@ -269,8 +272,8 @@ func parseTarget(target string) (string, string, error) {
 	return parts[0], parts[1], nil
 }
 
-func connectSSH(username, hostname string, port int) (*ssh.Client, error) {
-	authMethods, err := getSSHAuthMethods()
+func ConnectSSH(username, hostname string, port int) (*ssh.Client, error) {
+	authMethods, err := GetSSHAuthMethods()
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +314,7 @@ func (pb *ProgressBar) Update(n int) {
 	}
 }
 
-func sftpUploadFile(client *sftp.Client, localFile, remoteFile string) error {
+func SftpUploadFile(client *sftp.Client, localFile, remoteFile string) error {
 	local, err := os.Open(localFile)
 	if err != nil {
 		return err
@@ -328,14 +331,14 @@ func sftpUploadFile(client *sftp.Client, localFile, remoteFile string) error {
 	return err
 }
 
-func handleSFTPTransport(items []UploadItem, source string, remoteRoot string, target string, port int, verbose, quiet, noConfirm bool, isSubfolder bool) error {
-	username, hostname, err := parseTarget(target)
+func HandleSFTPTransport(items []config.UploadItem, source string, remoteRoot string, target string, port int, verbose, quiet, noConfirm bool, isSubfolder bool) error {
+	username, hostname, err := ParseTarget(target)
 	if err != nil {
 		return err
 	}
 
-	printStep("📡", "SFTP: Connecting to host...")
-	sshClient, err := connectSSH(username, hostname, port)
+	utils.PrintStep("📡", "SFTP: Connecting to host...")
+	sshClient, err := ConnectSSH(username, hostname, port)
 	if err != nil {
 		return fmt.Errorf("SSH connection failed: %w", err)
 	}
@@ -347,8 +350,8 @@ func handleSFTPTransport(items []UploadItem, source string, remoteRoot string, t
 	}
 	defer sftpClient.Close()
 
-	printStep("🔍", "Validating server directories...")
-	dirsToCreate := iterRemoteDirs(items)
+	utils.PrintStep("🔍", "Validating server directories...")
+	dirsToCreate := IterRemoteDirs(items)
 	if !isSubfolder {
 		standardDirs := []string{
 			path.Join(remoteRoot, "bootstrap/cache"),
@@ -371,21 +374,21 @@ func handleSFTPTransport(items []UploadItem, source string, remoteRoot string, t
 		}
 	}
 
-	debugLog("Validating and ensuring remote directories: %v", dirsToCreate)
+	utils.DebugLog("Validating and ensuring remote directories: %v", dirsToCreate)
 	for _, rDir := range dirsToCreate {
 		_, err := sftpClient.Stat(rDir)
 		if err != nil {
-			debugLog("Creating remote directory: %s", rDir)
+			utils.DebugLog("Creating remote directory: %s", rDir)
 			err = sftpClient.MkdirAll(rDir)
 			if err != nil {
 				return fmt.Errorf("failed to create remote directory %s: %w", rDir, err)
 			}
 		} else {
-			debugLog("Remote directory already exists: %s", rDir)
+			utils.DebugLog("Remote directory already exists: %s", rDir)
 		}
 	}
 
-	printStep("📡", "Streaming files via SFTP...")
+	utils.PrintStep("📡", "Streaming files via SFTP...")
 	pb := ProgressBar{
 		Total: len(items),
 		Quiet: quiet,
@@ -393,20 +396,20 @@ func handleSFTPTransport(items []UploadItem, source string, remoteRoot string, t
 	pb.Update(0)
 
 	for i, item := range items {
-		debugLog("SFTP Uploading: %s -> %s (%s)", item.LocalFile, item.RemoteFile, formatBytes(item.Size))
-		err := sftpUploadFile(sftpClient, item.LocalFile, item.RemoteFile)
+		utils.DebugLog("SFTP Uploading: %s -> %s (%s)", item.LocalFile, item.RemoteFile, utils.FormatBytes(item.Size))
+		err := SftpUploadFile(sftpClient, item.LocalFile, item.RemoteFile)
 		if err != nil {
 			pb.Update(pb.Total)
 			return fmt.Errorf("failed to upload %s: %w", item.LocalFile, err)
 		}
 		pb.Update(i + 1)
 	}
-	debugLog("All items successfully uploaded via SFTP.")
+	utils.DebugLog("All items successfully uploaded via SFTP.")
 	return nil
 }
 
-func handleRsyncTransport(source string, remoteRoot string, target string, excludePatterns []string, sandbox, verbose bool, isSubfolder bool) int {
-	printStep("📡", fmt.Sprintf("RSYNC: Running with dest %s...", remoteRoot))
+func HandleRsyncTransport(source string, remoteRoot string, target string, excludePatterns []string, sandbox, verbose bool, isSubfolder bool) int {
+	utils.PrintStep("📡", fmt.Sprintf("RSYNC: Running with dest %s...", remoteRoot))
 
 	rsyncCmd := []string{"rsync", "-avz", "--delete", "-e", "ssh -o UpdateHostKeys=no"}
 	if sandbox {
@@ -438,8 +441,8 @@ func handleRsyncTransport(source string, remoteRoot string, target string, exclu
 	rsyncCmd = append(rsyncCmd, fmt.Sprintf("--rsync-path=%s", rsyncPath))
 	rsyncCmd = append(rsyncCmd, source+"/", fmt.Sprintf("%s:%s/", target, remoteRoot))
 
-	debugLog("Formulated RSYNC command: %v", rsyncCmd)
-	debugLog("Executing RSYNC process...")
+	utils.DebugLog("Formulated RSYNC command: %v", rsyncCmd)
+	utils.DebugLog("Executing RSYNC process...")
 
 	cmd := exec.Command(rsyncCmd[0], rsyncCmd[1:]...)
 	var stderrBuf bytes.Buffer
@@ -456,17 +459,17 @@ func handleRsyncTransport(source string, remoteRoot string, target string, exclu
 		} else {
 			exitCode = 1
 		}
-		debugLog("RSYNC process completed with exit code: %d", exitCode)
+		utils.DebugLog("RSYNC process completed with exit code: %d", exitCode)
 		if stderrBuf.Len() > 0 {
-			debugLog("RSYNC error stream: %s", stderrBuf.String())
+			utils.DebugLog("RSYNC error stream: %s", stderrBuf.String())
 		}
 		return exitCode
 	}
 
-	debugLog("RSYNC process completed with exit code: 0")
+	utils.DebugLog("RSYNC process completed with exit code: 0")
 
 	if !sandbox && !isSubfolder {
-		debugLog("Triggering remote artisan cache optimization commands via SSH...")
+		utils.DebugLog("Triggering remote artisan cache optimization commands via SSH...")
 		parts := strings.SplitN(target, "@", 2)
 		if len(parts) == 2 {
 			user := parts[0]
@@ -474,14 +477,14 @@ func handleRsyncTransport(source string, remoteRoot string, target string, exclu
 
 			optCmds := []string{"config:cache", "route:cache", "view:cache"}
 			for _, cmdStr := range optCmds {
-				printStep(" ", cmdStr)
+				utils.PrintStep(" ", cmdStr)
 				sshCmd := []string{
 					"ssh", "-o", "UpdateHostKeys=no",
 					fmt.Sprintf("%s@%s", user, host),
 					fmt.Sprintf("php %s/artisan %s", remoteRoot, cmdStr),
 				}
-				debugLog("Executing remote optimization command: %v", sshCmd)
-				runCommand(sshCmd, source, verbose, true, nil)
+				utils.DebugLog("Executing remote optimization command: %v", sshCmd)
+				utils.RunCommand(sshCmd, source, verbose, true, nil)
 			}
 		}
 	}
