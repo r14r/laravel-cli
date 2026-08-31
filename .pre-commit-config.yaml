@@ -1,0 +1,40 @@
+repos:
+- repo: https://github.com/pre-commit/pre-commit-hooks
+  rev: v5.0.0
+  hooks:
+  - id: check-yaml
+  - id: check-json
+  - id: check-toml
+  - id: end-of-file-fixer
+  - id: trailing-whitespace
+  - id: mixed-line-ending
+    args:
+    - --fix=lf
+  - id: detect-private-key
+  - id: check-added-large-files
+    args:
+    - --maxkb=1024
+  - id: check-merge-conflict
+- repo: local
+  hooks:
+  - id: prevent-local-env-files
+    name: Prevent committing local env files
+    entry: 'bash -c ''for file in "$@"; do case "$file" in .env|.env.*) if [ "$file"
+      != ".env.example" ] && [ "$file" != ".env.template" ]; then echo "Do not commit
+      local secret file: $file"; exit 1; fi;; esac; done'' --'
+    language: system
+    pass_filenames: true
+- repo: https://github.com/gitleaks/gitleaks
+  rev: v8.28.0
+  hooks:
+  - id: gitleaks
+    args:
+    - --config
+    - .gitleaks.toml
+- repo: https://github.com/Yelp/detect-secrets
+  rev: v1.5.0
+  hooks:
+  - id: detect-secrets
+    args:
+    - --baseline
+    - .secrets.baseline

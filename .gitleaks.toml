@@ -1,0 +1,10 @@
+title = "Project Gitleaks Configuration"
+
+[allowlist]
+description = "Allow safe examples, fixtures and templates"
+paths = [
+  "\\.env\\.example$",
+  "\\.env\\.template$",
+  "docs/examples/.*",
+  "tests/fixtures/.*"
+]
