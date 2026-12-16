@@ -156,7 +156,8 @@ During this sequence, Laravel CLI:
 2. Clears active framework caches locally via `artisan optimize:clear`.
 3. Auto-detects package managers (`pnpm`, `yarn`, `npm`), installs frontend dependencies, runs Vite compilations, and audits output assets for localhost server leaks.
 4. Gathers artisan binaries, composer manifests, configurations, databases, and resources.
-5. Runs a clean composer production package install (`composer install --no-dev --optimize-autoloader`) inside the staged staging folder (`../app.dist`).
+5. Runs a clean production Composer install (`--no-dev --prefer-dist --no-interaction --optimize-autoloader --classmap-authoritative --no-progress`) in `../app.dist`.
+6. Prunes known non-runtime vendor artifacts (package-root test suites, documentation, examples, benchmarks and development config) **only in staged `../app.dist/vendor`**, preserving PHP runtime files, Composer metadata, package licenses and translations. The original workspace `vendor/` remains unchanged.
 
 ### 2. Deploy staged application
 Deploy the compiled distribution package to the production host:
@@ -212,3 +213,20 @@ This will run the vhs compiler scripts and output updated `doc/laravel-cli.gif` 
 | `--exclude-type` | List | Exclude types (defaults to `laravel`, supports `django`, `vue`, etc.) |
 | `--no-confirm` | Boolean | Skip verification prompts during SFTP uploads |
 | `--build-dist` | Boolean | Only deploy the build app to dist (uses 'dist' as remote destination folder) |
+
+
+## File-count optimization
+
+The production build now removes safe-to-discard package development files *after* Composer install:
+
+```bash
+laravel-cli --build --env prod
+find ../app.dist/vendor -type f | wc -l
+laravel-cli --deploy --env prod --domain example.com --sandbox
+```
+
+A deployment without an existing distribution automatically builds one. Use `--force-rebuild` after updating dependencies. File reduction happens in the distribution itself, not only in the upload stream.
+
+**Existing server files:** Rsync uses `--delete` for files tracked by the upload set, but excluded paths are protected by default. Existing development files inside `vendor/` that have been pruned locally will be deleted on a subsequent normal Rsync deployment, unless explicitly excluded. SFTP uploads do not delete remote files; clean an old deployment separately if necessary.
+
+**Do not prune** your development `vendor/` tree or blanket-delete recursively named `Test`, `Resources` or `Lang` directories; packages may use these at runtime.
