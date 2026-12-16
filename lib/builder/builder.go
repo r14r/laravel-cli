@@ -335,6 +335,14 @@ func ExecuteDistributionBuild(env string, skipFrontend bool, verbose bool, proje
 		os.Exit(1)
 	}
 
+	utils.PrintStep("🧹", "Removing non-runtime Composer vendor files from production distribution...")
+	pruned, pruneErr := PruneProductionVendor(distDir)
+	if pruneErr != nil {
+		utils.PrintError(fmt.Sprintf("Production vendor pruning failed: %s", pruneErr))
+		os.Exit(1)
+	}
+	utils.PrintInfo(fmt.Sprintf("Pruned %d non-runtime vendor files.", pruned), true)
+
 	err = utils.RunCommand([]string{"php", "artisan", "optimize:clear"}, distDir, verbose, true, nil)
 	if err != nil {
 		os.Exit(1)
