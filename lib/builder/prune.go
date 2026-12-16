@@ -47,7 +47,7 @@ func PruneProductionVendor(distDir string) (int, error) {
    hasLicense:=false
    for _, name:=range []string{"license","licence","copying"} {
     matches,_:=filepath.Glob(filepath.Join(pkg,"*"))
-    for _, m:=range matches { if strings.HasPrefix(strings.ToLower(filepath.Base(m)),name) { hasLicense=true;break } }
+    for _, m:=range matches { if info,err:=os.Lstat(m);err==nil && info.Mode().IsRegular() && strings.HasPrefix(strings.ToLower(filepath.Base(m)),name) { hasLicense=true;break } }
     if hasLicense {break}
    }
    entries,err:=os.ReadDir(pkg);if err!=nil{return count,err}
